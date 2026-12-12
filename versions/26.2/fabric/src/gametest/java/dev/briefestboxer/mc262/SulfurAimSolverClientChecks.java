@@ -1,6 +1,7 @@
 package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.AimDestination;
+import dev.briefestboxer.core.AimRoute;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.core.BlockPos;
@@ -65,7 +66,7 @@ final class SulfurAimSolverClientChecks {
             var solver = new SulfurAimSolver();
             long solveStart = System.nanoTime();
             while (!solver.complete()) {
-                solver.update(client, cube, body, weapon, charge, start, target, Long.MAX_VALUE / 4);
+                solver.update(client, cube, body, weapon, charge, start, AimRoute.EMPTY.withDestination(target), Long.MAX_VALUE / 4);
             }
             SulfurAimSolver.Cell lands = null, misses = null;
             int landing = 0, missing = 0;
@@ -142,7 +143,7 @@ final class SulfurAimSolverClientChecks {
                     SulfurCube cube = (SulfurCube) client.level.getEntity(cubeId);
                     live.update(client, cube, cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
                             client.player.getAttackStrengthScale(0.5F), ClientOverlay.syncedStart(cube),
-                            typed[0], 20_000_000L);
+                            AimRoute.EMPTY.withDestination(typed[0]), 20_000_000L);
                     return live.complete();
                 });
                 if (done) break;
@@ -167,7 +168,7 @@ final class SulfurAimSolverClientChecks {
             client.player.setPos(X + 1.0, -58.0, 0.5);
             int before = live.evaluated();
             live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
-                    start, typed[0], 20_000_000L);
+                    start, AimRoute.EMPTY.withDestination(typed[0]), 20_000_000L);
             if (!live.waitingForPlayerToSettle() || live.evaluated() != before) {
                 throw new AssertionError("Moving restarted the solve without waiting: waiting="
                         + live.waitingForPlayerToSettle() + ", evaluated " + before + " -> " + live.evaluated());
@@ -184,19 +185,19 @@ final class SulfurAimSolverClientChecks {
             ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
             var start = ClientOverlay.syncedStart(cube);
             live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
-                    start, typed[0], 1L);
+                    start, AimRoute.EMPTY.withDestination(typed[0]), 1L);
             if (live.waitingForPlayerToSettle() || live.complete()) {
                 throw new AssertionError("Standing still after moving did not restart the solve");
             }
             while (!live.complete()) {
                 live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
-                        start, typed[0], 20_000_000L);
+                        start, AimRoute.EMPTY.withDestination(typed[0]), 20_000_000L);
             }
             // Swap what is held while standing still: restarts immediately.
             ItemStack held = client.player.getMainHandItem();
             client.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.WOODEN_SWORD));
             live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
-                    start, typed[0], 1L);
+                    start, AimRoute.EMPTY.withDestination(typed[0]), 1L);
             boolean restarted = !live.waitingForPlayerToSettle() && !live.complete();
             client.player.setItemInHand(InteractionHand.MAIN_HAND, held);
             client.player.setPos(X + 0.5, -58.0, 0.5);
@@ -234,11 +235,143 @@ final class SulfurAimSolverClientChecks {
         System.out.println("[Briefest Boxer GameTest] /sulfurtarget hit spots verified: " + solved.landing()
                 + " landing and " + solved.missing() + " missing of " + solved.total() + " cells; green spot rested at "
                 + landed + " (forecast " + solved.lands().restingFeet + "), rejected spot rested at " + missed);
+        checkWaypointRoute(context, singleplayer, cubeId, solved.eye());
+    }
+
+    /**
+     * A waypoint in mid-air on a known flight path plus a destination where that
+     * flight ends, set by typed commands. Green spots must forecast the whole
+     * route, and a real server hit on one must touch the waypoint and come to rest
+     * in the destination.
+     */
+    private static void checkWaypointRoute(ClientGameTestContext context, TestSingleplayerContext singleplayer,
+            int cubeId, Vec3 eye) {
+        var server = singleplayer.getServer();
+        var connection = singleplayer.getConnection();
+        resetCube(context, singleplayer, cubeId);
+        RouteSolve route = context.computeOnClient(client -> {
+            client.player.setPos(X + 0.5, -58.0, 0.5);
+            SulfurCube cube = (SulfurCube) client.level.getEntity(cubeId);
+            ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
+            ItemStack weapon = client.player.getWeaponItem();
+            float charge = client.player.getAttackStrengthScale(0.5F);
+            var start = ClientOverlay.syncedStart(cube);
+            // The face centre's flight is known (from the check above) to come to rest on the platform.
+            Vec3 aim = SulfurAimSolver.facePoint(SulfurAimSolver.aimBounds(cube), Direction.NORTH, 0.5, 0.5);
+            var reference = SulfurAimSolver.forecastAimingAt(client, cube, body, weapon, charge, start,
+                    aim, SulfurAimSolver.SOLVE_STEPS, false);
+            var positions = reference.getPositions();
+            var via = positions.get(Math.max(1, reference.getLastMovingSampleIndex() / 3));
+            var rest = positions.getLast();
+
+            // Typed commands, including editing the waypoint list.
+            AimDestination.clear();
+            String set = String.format(java.util.Locale.ROOT, "sulfurtarget set %.3f %.3f %.3f 1",
+                    rest.x, rest.y - cube.getBbHeight() * 0.5, rest.z);
+            String add = String.format(java.util.Locale.ROOT, "sulfurtarget via add %.3f %.3f %.3f 0.75",
+                    via.x, via.y, via.z);
+            client.player.connection.sendCommand(set);
+            client.player.connection.sendCommand("sulfurtarget via add here");
+            client.player.connection.sendCommand(add);
+            client.player.connection.sendCommand("sulfurtarget via insert 1 area ~-1 ~ ~-1 ~1 ~ ~1");
+            client.player.connection.sendCommand("sulfurtarget via remove 1");
+            client.player.connection.sendCommand("sulfurtarget via remove 1");
+            AimRoute typed = AimDestination.route();
+            if (typed.waypoints().size() != 1 || typed.destination() == null
+                    || Math.abs(typed.waypoints().getFirst().x - via.x) > 1.0E-3
+                    || Math.abs(typed.waypoints().getFirst().radius - 0.75) > 1.0E-9) {
+                throw new AssertionError("Typed via add/insert/remove left the route as " + typed.waypoints().size()
+                        + " waypoints, destination " + typed.destination());
+            }
+
+            var solver = new SulfurAimSolver();
+            while (!solver.complete()) {
+                solver.update(client, cube, body, weapon, charge, start, typed, Long.MAX_VALUE / 4);
+            }
+            SulfurAimSolver.Cell green = null;
+            int landing = 0, missedWaypoint = 0;
+            for (SulfurAimSolver.Cell cell : solver.cells()) {
+                if (!cell.leaf() || cell.progress == null) continue;
+                if (cell.result == SulfurAimSolver.Result.LANDS) {
+                    landing++;
+                    // The overlay's verdict must match a full, unstopped forecast.
+                    var full = SulfurAimSolver.forecastAimingAt(client, cube, body, weapon, charge, start,
+                            cell.aimPoint, SulfurAimSolver.SOLVE_STEPS, false);
+                    if (!typed.evaluate(full.getPositions(), cube.getBbWidth() * 0.5, cube.getBbHeight() * 0.5)
+                            .complete()) {
+                        throw new AssertionError("Green spot " + cell.aimPoint + " does not complete the route"
+                                + " in a full forecast");
+                    }
+                    if (green == null || cell.aimPoint.distanceTo(aim) < green.aimPoint.distanceTo(aim)) green = cell;
+                } else if (cell.progress.reached == 0) {
+                    missedWaypoint++;
+                }
+            }
+            if (green == null) {
+                SulfurAimSolver.Cell best = solver.best();
+                throw new AssertionError("No spot completes the typed route; best reached "
+                        + (best == null ? "nothing" : best.progress.reached + " stages, missing by " + best.progress.miss
+                        + ", resting at " + best.restingFeet) + "; reference aim " + aim
+                        + "; typed '" + set + "' gave destination " + SulfurTargetCommand.describe(typed.destination())
+                        + ", '" + add + "' gave waypoint " + SulfurTargetCommand.describe(typed.waypoints().getFirst()));
+            }
+            return new RouteSolve(typed, green.aimPoint, landing, missedWaypoint, solver.cells().size());
+        });
+
+        java.util.List<dev.briefestboxer.core.Vec3> flown = hitAndTrace(context, singleplayer, cubeId, eye,
+                route.aim());
+        double halfWidth = server.computeOnServer(minecraftServer ->
+                connection.getServerLevel().getEntity(cubeId).getBbWidth() * 0.5);
+        double halfHeight = server.computeOnServer(minecraftServer ->
+                connection.getServerLevel().getEntity(cubeId).getBbHeight() * 0.5);
+        AimRoute.Progress actual = route.route().evaluate(flown, halfWidth, halfHeight);
+        if (!actual.complete()) {
+            throw new AssertionError("Hitting green route spot " + route.aim() + " on the server reached "
+                    + actual.reached + " of " + actual.stages + " stages (missed by " + actual.miss + ")");
+        }
+        AimDestination.clear();
+        System.out.println("[Briefest Boxer GameTest] /sulfurtarget via route verified: " + route.landing()
+                + " green and " + route.missedWaypoint() + " waypoint-missing leaves of " + route.cells()
+                + " cells; the server hit touched the waypoint and rested in the destination after "
+                + flown.size() + " ticks");
+    }
+
+    private static void resetCube(ClientGameTestContext context, TestSingleplayerContext singleplayer, int cubeId) {
+        var connection = singleplayer.getConnection();
+        singleplayer.getServer().runOnServer(minecraftServer -> {
+            var cube = (SulfurCube) connection.getServerLevel().getEntity(cubeId);
+            cube.setPos(X + 0.5, -58.0, 3.5);
+            cube.setDeltaMovement(Vec3.ZERO);
+        });
+        context.waitTicks(40);
+        connection.waitForClientboundPackets();
+    }
+
+    /** Hits the cube on the server like {@link #hitAndSettle}, recording its centre every tick. */
+    private static java.util.List<dev.briefestboxer.core.Vec3> hitAndTrace(ClientGameTestContext context,
+            TestSingleplayerContext singleplayer, int cubeId, Vec3 eye, Vec3 aimPoint) {
+        var server = singleplayer.getServer();
+        var connection = singleplayer.getConnection();
+        java.util.List<dev.briefestboxer.core.Vec3> centres = new java.util.ArrayList<>();
+        centres.add(server.computeOnServer(minecraftServer ->
+                centre(connection.getServerLevel().getEntity(cubeId).getBoundingBox().getCenter())));
+        hitAndSettle(context, singleplayer, cubeId, eye, aimPoint, centres);
+        return centres;
+    }
+
+    private static dev.briefestboxer.core.Vec3 centre(Vec3 point) {
+        return new dev.briefestboxer.core.Vec3(point.x, point.y, point.z);
     }
 
     /** Hits the cube on the server aiming at {@code aimPoint}, then waits for it to settle. */
     private static Vec3 hitAndSettle(ClientGameTestContext context, TestSingleplayerContext singleplayer,
             int cubeId, Vec3 eye, Vec3 aimPoint) {
+        return hitAndSettle(context, singleplayer, cubeId, eye, aimPoint, null);
+    }
+
+    /** @param centres if not null, receives the cube's centre after each tick */
+    private static Vec3 hitAndSettle(ClientGameTestContext context, TestSingleplayerContext singleplayer,
+            int cubeId, Vec3 eye, Vec3 aimPoint, java.util.List<dev.briefestboxer.core.Vec3> centres) {
         var server = singleplayer.getServer();
         var connection = singleplayer.getConnection();
         server.runOnServer(minecraftServer -> {
@@ -257,11 +390,17 @@ final class SulfurAimSolverClientChecks {
             context.waitTicks(1);
             Vec3 feet = server.computeOnServer(minecraftServer ->
                     connection.getServerLevel().getEntity(cubeId).position());
+            if (centres != null) {
+                centres.add(server.computeOnServer(minecraftServer ->
+                        centre(connection.getServerLevel().getEntity(cubeId).getBoundingBox().getCenter())));
+            }
             still = previous != null && feet.distanceToSqr(previous) < 1.0E-10 ? still + 1 : 0;
             previous = feet;
         }
         return previous;
     }
+
+    private record RouteSolve(AimRoute route, Vec3 aim, int landing, int missedWaypoint, int cells) {}
 
     private record Solved(AimDestination.Target target, SulfurAimSolver.Cell lands, SulfurAimSolver.Cell misses,
             int landing, int missing, int total, Vec3 eye) {}

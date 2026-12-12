@@ -1,11 +1,13 @@
 package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.AimDestination;
+import dev.briefestboxer.core.AimRoute;
 import dev.briefestboxer.core.Trajectory;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Direction;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
+import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.cubemob.SulfurCube;
@@ -17,17 +19,18 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Finds the spots on a Sulfur Cube that send it to the {@link AimDestination}.
+ * Finds the spots on a Sulfur Cube that send it along the {@link AimRoute}: through
+ * each waypoint in order, then to rest in the destination (if one is set).
  *
  * <p>Each face turned towards the player is split into a grid. For every cell,
  * the hit is forecast with the player aiming at that cell's centre (aim changes
  * the knockback direction and its vertical split), using the same native physics
  * and synced start state as the trajectory preview. The landing point is very
- * sensitive to aim, so the cells landing closest to the destination are split
- * 3x3 and re-evaluated, a few levels deep. The finest cells that come to rest
- * inside the destination are drawn green. Work is spread over frames under a
+ * sensitive to aim, so the cells that get furthest along the route (most stages,
+ * then the nearest miss) are split 3x3 and re-evaluated, a few levels deep. The
+ * finest cells that complete the route are drawn green. Work is spread over frames under a
  * small time budget, and restarts whenever an input that changes the outcome
- * does (the cube's state, the player's position, charge, items, destination).
+ * does (the cube's state, the player's position, charge, items, route).
  */
 final class SulfurAimSolver {
     /** Odd sizes keep each face's centre at a cell centre at every level. */
@@ -44,11 +47,11 @@ final class SulfurAimSolver {
     }
     static final int SPLIT = 3;
     static final int MAX_DEPTH = 3;
-    /** Cells split per refinement round, closest to the destination first. */
+    /** Cells split per refinement round, furthest along the route first. */
     private static final int REFINE_PER_ROUND = 8;
     /**
-     * A cell is split only if it lands within this many blocks of the
-     * destination (per depth); finer cells must land closer to earn a split.
+     * A cell is split only if it misses its next route stage by at most this
+     * many blocks (per depth); finer cells must come closer to earn a split.
      */
     private static final double[] REFINE_DISTANCE = {16.0, 6.0, 2.5};
     /** Hard cap on evaluated cells per solve, so a full solve stays a second or two. */
@@ -60,7 +63,8 @@ final class SulfurAimSolver {
     private static final long MIN_BUDGET_NANOS = 1_000_000L, MAX_BUDGET_NANOS = 4_000_000L;
     /** Stand still this long after moving before the solve restarts. */
     static final long MOVE_SETTLE_NANOS = 300_000_000L;
-    private static final int LANDS_COLOR = 0x55FF55;
+    static final int LANDS_COLOR = 0x55FF55;
+    static final int WAYPOINT_COLOR = 0xFFD23F;
 
     enum Result { PENDING, LANDS, MISSES, OUT_OF_REACH }
 
@@ -72,6 +76,9 @@ final class SulfurAimSolver {
         final Vec3 aimPoint;
         Result result = Result.PENDING;
         Vec3 restingFeet;
+        /** How far the forecast path gets along the route; null until evaluated. */
+        AimRoute.Progress progress;
+        /** How far the path misses its first missed stage; zero when the route is complete. */
         double distance = Double.POSITIVE_INFINITY;
         /** Split into finer cells, which are drawn instead. */
         boolean refined;
@@ -92,7 +99,7 @@ final class SulfurAimSolver {
     }
 
     private record Key(int cubeId, Object start, long eyeX, long eyeY, long eyeZ,
-            int charge, ItemStack weapon, ItemStack body, AimDestination.Target target, AABB aimBounds) {
+            int charge, ItemStack weapon, ItemStack body, AimRoute route, AABB aimBounds) {
         boolean same(Key other) {
             return sameExceptEye(other) && sameEye(other);
         }
@@ -104,7 +111,7 @@ final class SulfurAimSolver {
         /** Everything but the player's position: these changes restart the solve at once. */
         boolean sameExceptEye(Key other) {
             return other != null && cubeId == other.cubeId && start.equals(other.start)
-                    && charge == other.charge && target.equals(other.target) && aimBounds.equals(other.aimBounds)
+                    && charge == other.charge && route.equals(other.route) && aimBounds.equals(other.aimBounds)
                     && ItemStack.isSameItemSameComponents(weapon, other.weapon)
                     && ItemStack.isSameItemSameComponents(body, other.body);
         }
@@ -114,6 +121,7 @@ final class SulfurAimSolver {
     private final List<Cell> cells = new ArrayList<>();
     private int next;
     private boolean exhausted;
+    private int completedSolves;
     /** Position-only change awaiting the player standing still; null when none. */
     private Key moving;
     private long stillSinceNanos;
@@ -141,8 +149,29 @@ final class SulfurAimSolver {
         return cells;
     }
 
-    private AimDestination.Target target() {
-        return key.target;
+    private AimRoute route() {
+        return key.route;
+    }
+
+    /** The cell that got furthest along the route, or null before any is evaluated. */
+    Cell best() {
+        Cell best = null;
+        for (Cell cell : cells) {
+            if (cell.progress != null && (best == null || cell.progress.betterThan(best.progress))) best = cell;
+        }
+        return best;
+    }
+
+    /** Leaf cells that complete the route. */
+    int landingCells() {
+        int count = 0;
+        for (Cell cell : cells) if (cell.leaf() && cell.result == Result.LANDS) count++;
+        return count;
+    }
+
+    /** Increases each time a solve finishes; lets callers report once per solve. */
+    int completedSolves() {
+        return completedSolves;
     }
 
     boolean complete() {
@@ -151,12 +180,12 @@ final class SulfurAimSolver {
 
     /** Restarts if inputs changed, then evaluates cells until the budget runs out. */
     void update(Minecraft client, SulfurCube cube, ItemStack body, ItemStack weapon, float charge,
-            SulfurSyncedState.Start start, AimDestination.Target target, long budgetNanos) {
+            SulfurSyncedState.Start start, AimRoute route, long budgetNanos) {
         var player = client.player;
         Vec3 eye = player.getEyePosition();
         AABB aimBounds = aimBounds(cube);
         Key current = new Key(cube.getId(), SulfurSyncedState.outcomeKey(start), Math.round(eye.x * 20), Math.round(eye.y * 20),
-                Math.round(eye.z * 20), Math.round(charge * 20), weapon.copy(), body.copy(), target, aimBounds);
+                Math.round(eye.z * 20), Math.round(charge * 20), weapon.copy(), body.copy(), route, aimBounds);
         if (!current.same(key)) {
             if (current.sameExceptEye(key)) {
                 // Only the player moved: the old spots no longer apply, but do not
@@ -180,27 +209,28 @@ final class SulfurAimSolver {
         long deadline = System.nanoTime() + budgetNanos;
         while (System.nanoTime() < deadline) {
             if (next < cells.size()) {
-                evaluate(client, cube, body, weapon, charge, start, target, eye, reach, cells.get(next++));
+                evaluate(client, cube, body, weapon, charge, start, route, eye, reach, cells.get(next++));
             } else if (!exhausted && !refine(aimBounds)) {
                 exhausted = true;
+                completedSolves++;
             } else if (exhausted) {
                 return;
             }
         }
     }
 
-    /** Splits the evaluated cells landing closest to the destination; false when none qualify. */
+    /** Splits the evaluated cells furthest along the route; false when none qualify. */
     private boolean refine(AABB box) {
         List<Cell> candidates = new ArrayList<>();
         for (Cell cell : cells) {
             if (cell.leaf() && cell.depth < MAX_DEPTH && cell.result != Result.PENDING
                     && cell.result != Result.OUT_OF_REACH
-                    && cell.distance <= Math.max(REFINE_DISTANCE[cell.depth], target().tolerance() * 2.0)) {
+                    && cell.distance <= Math.max(REFINE_DISTANCE[cell.depth], stageTolerance(cell) * 2.0)) {
                 candidates.add(cell);
             }
         }
         if (candidates.isEmpty() || cells.size() + SPLIT * SPLIT > MAX_CELLS) return false;
-        candidates.sort(java.util.Comparator.comparingDouble(cell -> cell.distance));
+        candidates.sort((a, b) -> a.progress.betterThan(b.progress) ? -1 : b.progress.betterThan(a.progress) ? 1 : 0);
         int budget = (MAX_CELLS - cells.size()) / (SPLIT * SPLIT);
         for (Cell cell : candidates.subList(0, Math.min(Math.min(REFINE_PER_ROUND, budget), candidates.size()))) {
             cell.refined = true;
@@ -213,6 +243,13 @@ final class SulfurAimSolver {
             }
         }
         return true;
+    }
+
+    /** Size of the stage a cell misses, so large targets get proportionally more refinement. */
+    private double stageTolerance(Cell cell) {
+        AimRoute route = route();
+        int stage = Math.min(cell.progress.reached, route.stages() - 1);
+        return route.stage(stage).tolerance();
     }
 
     /** The cube box the player aims at, including the pick margin vanilla targeting adds. */
@@ -267,7 +304,7 @@ final class SulfurAimSolver {
     }
 
     private static void evaluate(Minecraft client, SulfurCube cube, ItemStack body, ItemStack weapon,
-            float charge, SulfurSyncedState.Start start, AimDestination.Target target, Vec3 eye,
+            float charge, SulfurSyncedState.Start start, AimRoute route, Vec3 eye,
             double reach, Cell cell) {
         if (eye.distanceTo(cell.aimPoint) > reach
                 || !ClientOverlay.isPointVisible(client, client.player, eye, cell.aimPoint)) {
@@ -277,9 +314,9 @@ final class SulfurAimSolver {
         Trajectory path = forecastAimingAt(client, cube, body, weapon, charge, start, cell.aimPoint, SOLVE_STEPS);
         var end = path.getPositions().getLast();
         cell.restingFeet = new Vec3(end.x, end.y - cube.getBbHeight() * 0.5, end.z);
-        cell.distance = target.distance(cell.restingFeet.x, cell.restingFeet.y, cell.restingFeet.z);
-        cell.result = target.contains(cell.restingFeet.x, cell.restingFeet.y, cell.restingFeet.z)
-                ? Result.LANDS : Result.MISSES;
+        cell.progress = route.evaluate(path.getPositions(), cube.getBbWidth() * 0.5, cube.getBbHeight() * 0.5);
+        cell.distance = cell.progress.complete() ? 0.0 : cell.progress.miss;
+        cell.result = cell.progress.complete() ? Result.LANDS : Result.MISSES;
     }
 
     /**
@@ -339,15 +376,60 @@ final class SulfurAimSolver {
         }).setAlwaysOnTop();
     }
 
-    /** Marks the destination: the box itself, or a flat square of a point's radius, plus its centre. */
-    static void renderDestination(AimDestination.Target target) {
-        int color = 0xFF000000 | LANDS_COLOR;
-        AABB area = target.box
-                ? new AABB(target.minX, target.minY, target.minZ, target.maxX, target.maxY, target.maxZ)
-                : new AABB(target.x - target.radius, target.y, target.z - target.radius,
-                        target.x + target.radius, target.y + 0.05, target.z + target.radius);
-        Gizmos.cuboid(area, GizmoStyle.strokeAndFill(color, 2.0F, (0x33 << 24) | LANDS_COLOR)).setAlwaysOnTop();
-        Gizmos.point(new Vec3(target.x, target.y, target.z), color, 10.0F).setAlwaysOnTop();
+    /**
+     * Draws the route: numbered waypoints joined in order, then the destination.
+     * A waypoint turns from yellow to green once the live preview path touches
+     * it in order ({@code preview} may be null when no cube is targeted).
+     */
+    static void renderRoute(AimRoute route, AimRoute.Progress preview) {
+        List<AimDestination.Target> waypoints = route.waypoints();
+        Vec3 previous = null;
+        for (int i = 0; i < waypoints.size(); i++) {
+            AimDestination.Target waypoint = waypoints.get(i);
+            boolean touched = preview != null && preview.reached > i;
+            int rgb = touched ? LANDS_COLOR : WAYPOINT_COLOR;
+            Vec3 centre = centre(waypoint);
+            renderTarget(waypoint, rgb, false);
+            Gizmos.billboardText(Integer.toString(i + 1), labelPosition(waypoint),
+                    TextGizmo.Style.forColorAndCentered(0xFF000000 | rgb).withScale(0.6F)).setAlwaysOnTop();
+            if (previous != null) Gizmos.line(previous, centre, (0x88 << 24) | WAYPOINT_COLOR, 1.5F).setAlwaysOnTop();
+            previous = centre;
+        }
+        AimDestination.Target destination = route.destination();
+        if (destination == null) return;
+        renderTarget(destination, LANDS_COLOR, true);
+        if (previous != null) {
+            Gizmos.line(previous, centre(destination), (0x88 << 24) | WAYPOINT_COLOR, 1.5F).setAlwaysOnTop();
+        }
+    }
+
+    /**
+     * A target's outline: a box as itself, a point as a circle of its radius. The
+     * destination's circle lies flat where the cube rests; a waypoint's is at its centre.
+     */
+    private static void renderTarget(AimDestination.Target target, int rgb, boolean destination) {
+        int stroke = 0xFF000000 | rgb, fill = (0x33 << 24) | rgb;
+        Vec3 centre = centre(target);
+        if (target.box) {
+            Gizmos.cuboid(new AABB(target.minX, target.minY, target.minZ, target.maxX, target.maxY, target.maxZ),
+                    GizmoStyle.strokeAndFill(stroke, 2.0F, fill)).setAlwaysOnTop();
+        } else if (destination) {
+            Gizmos.cuboid(new AABB(target.x - target.radius, target.y, target.z - target.radius,
+                            target.x + target.radius, target.y + 0.05, target.z + target.radius),
+                    GizmoStyle.strokeAndFill(stroke, 2.0F, fill)).setAlwaysOnTop();
+        } else {
+            Gizmos.circle(centre, (float) target.radius, GizmoStyle.strokeAndFill(stroke, 2.0F, fill)).setAlwaysOnTop();
+        }
+        Gizmos.point(centre, stroke, 10.0F).setAlwaysOnTop();
+    }
+
+    private static Vec3 centre(AimDestination.Target target) {
+        return new Vec3(target.x, target.y, target.z);
+    }
+
+    private static Vec3 labelPosition(AimDestination.Target target) {
+        double top = target.box ? target.maxY : target.y + target.radius;
+        return new Vec3(target.x, top + 0.35, target.z);
     }
 
     private long lastFrameNanos;

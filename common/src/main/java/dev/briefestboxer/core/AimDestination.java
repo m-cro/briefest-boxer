@@ -1,9 +1,11 @@
 package dev.briefestboxer.core;
 
 /**
- * Where the player wants a Sulfur Cube to come to rest: a point with a tolerance
- * radius, or a box. Set from a client command; the overlay then marks the spots
- * on the cube that send it there. Session-only: it is not saved with the configuration.
+ * Where the player wants a Sulfur Cube to go: waypoints it must touch on the way
+ * and a destination where it comes to rest (see {@link AimRoute}), each a point
+ * with a tolerance radius or a box. Set from a client command; the overlay then
+ * marks the spots on the cube that send it along the route. Session-only: it is
+ * not saved with the configuration.
  */
 public final class AimDestination {
     /** Default tolerance around a destination point, in blocks. */
@@ -83,6 +85,114 @@ public final class AimDestination {
             return Math.sqrt(dx * dx + dy * dy + dz * dz);
         }
 
+        /**
+         * How close a box-shaped hitbox comes to this target while its centre moves
+         * in a straight line from {@code a} to {@code b}; zero if it touches it.
+         * The exact value is only computed when it is below {@code cutoff};
+         * otherwise a lower bound that is at least {@code cutoff} is returned.
+         */
+        public double touchDistance(Vec3 a, Vec3 b, double halfWidth, double halfHeight, double cutoff) {
+            Region region = new Region(this, halfWidth, halfHeight);
+            // Cheap bound from the segment's own bounding box first: most of a
+            // path's ticks are nowhere near a given target.
+            double lower = region.boundsGap(a, b);
+            if (lower >= cutoff) return lower;
+            if (region.round == 0.0 && region.entry(a, b) >= 0.0) return 0.0;
+            return Math.max(0.0, region.distance(a, b, region.nearest(a, b)));
+        }
+
+        /**
+         * The fraction of the way from {@code a} to {@code b} at which the hitbox
+         * first touches this target, or -1 if it does not touch it on the way.
+         */
+        public double firstTouch(Vec3 a, Vec3 b, double halfWidth, double halfHeight) {
+            Region region = new Region(this, halfWidth, halfHeight);
+            if (region.boundsGap(a, b) > AimRoute.TOUCH_EPSILON) return -1.0;
+            if (region.round == 0.0) return region.entry(a, b);
+            double nearest = region.nearest(a, b);
+            if (region.distance(a, b, nearest) > AimRoute.TOUCH_EPSILON) return -1.0;
+            // Distance only falls on the way to the nearest point, so the first
+            // touching point is found by bisection before it.
+            if (region.distance(a, b, 0.0) <= AimRoute.TOUCH_EPSILON) return 0.0;
+            double low = 0.0, high = nearest;
+            for (int i = 0; i < 60 && high - low > 1.0E-9; i++) {
+                double middle = (low + high) * 0.5;
+                if (region.distance(a, b, middle) <= AimRoute.TOUCH_EPSILON) high = middle;
+                else low = middle;
+            }
+            return high;
+        }
+
+        /** The target grown by a hitbox's half extents: a box, rounded by a point target's radius. */
+        private static final class Region {
+            final double x0, y0, z0, x1, y1, z1, round;
+
+            Region(Target target, double halfWidth, double halfHeight) {
+                if (target.box) {
+                    x0 = target.minX - halfWidth; y0 = target.minY - halfHeight; z0 = target.minZ - halfWidth;
+                    x1 = target.maxX + halfWidth; y1 = target.maxY + halfHeight; z1 = target.maxZ + halfWidth;
+                    round = 0.0;
+                } else {
+                    x0 = target.x - halfWidth; y0 = target.y - halfHeight; z0 = target.z - halfWidth;
+                    x1 = target.x + halfWidth; y1 = target.y + halfHeight; z1 = target.z + halfWidth;
+                    round = target.radius;
+                }
+            }
+
+            /** A lower bound on {@link #distance} anywhere on the segment. */
+            double boundsGap(Vec3 a, Vec3 b) {
+                double gx = gap(Math.min(a.x, b.x), Math.max(a.x, b.x), x0, x1);
+                double gy = gap(Math.min(a.y, b.y), Math.max(a.y, b.y), y0, y1);
+                double gz = gap(Math.min(a.z, b.z), Math.max(a.z, b.z), z0, z1);
+                return Math.sqrt(gx * gx + gy * gy + gz * gz) - round;
+            }
+
+            /** Distance outside the region at fraction {@code t} of the segment; at most zero inside. */
+            double distance(Vec3 a, Vec3 b, double t) {
+                double px = a.x + (b.x - a.x) * t, py = a.y + (b.y - a.y) * t, pz = a.z + (b.z - a.z) * t;
+                double dx = gap(px, px, x0, x1), dy = gap(py, py, y0, y1), dz = gap(pz, pz, z0, z1);
+                return Math.sqrt(dx * dx + dy * dy + dz * dz) - round;
+            }
+
+            /**
+             * Where on the segment the region is nearest. Distance to a box is
+             * convex along a line, so a ternary search finds its minimum.
+             */
+            double nearest(Vec3 a, Vec3 b) {
+                double low = 0.0, high = 1.0;
+                for (int i = 0; i < 60 && high - low > 1.0E-9; i++) {
+                    double left = low + (high - low) / 3.0, right = high - (high - low) / 3.0;
+                    if (distance(a, b, left) <= distance(a, b, right)) high = right;
+                    else low = left;
+                }
+                double best = (low + high) * 0.5;
+                if (distance(a, b, 0.0) <= distance(a, b, best)) best = 0.0;
+                if (distance(a, b, 1.0) < distance(a, b, best)) best = 1.0;
+                return best;
+            }
+
+            /** Slab test: the fraction at which the segment enters the box, or -1 if it misses. */
+            double entry(Vec3 a, Vec3 b) {
+                double[] range = {0.0, 1.0};
+                boolean hits = slab(a.x, b.x - a.x, x0, x1, range) && slab(a.y, b.y - a.y, y0, y1, range)
+                        && slab(a.z, b.z - a.z, z0, z1, range);
+                return hits ? range[0] : -1.0;
+            }
+
+            private static boolean slab(double start, double delta, double low, double high, double[] range) {
+                if (Math.abs(delta) < 1.0E-12) return start >= low && start <= high;
+                double t0 = (low - start) / delta, t1 = (high - start) / delta;
+                if (t0 > t1) { double swap = t0; t0 = t1; t1 = swap; }
+                range[0] = Math.max(range[0], t0);
+                range[1] = Math.min(range[1], t1);
+                return range[0] <= range[1];
+            }
+
+            private static double gap(double low, double high, double regionLow, double regionHigh) {
+                return Math.max(0.0, Math.max(regionLow - high, low - regionHigh));
+            }
+        }
+
         /** A rough size of the destination, for scaling search effort. */
         public double tolerance() {
             if (!box) return radius;
@@ -102,26 +212,64 @@ public final class AimDestination {
         }
     }
 
-    private static volatile Target target;
+    private static volatile AimRoute route = AimRoute.EMPTY;
 
     private AimDestination() {}
 
+    /** The whole route: waypoints and the destination. Never null. */
+    public static AimRoute route() {
+        return route;
+    }
+
+    /** The destination, or null if none is set. */
     public static Target current() {
-        return target;
+        return route.destination();
     }
 
     public static Target set(double x, double y, double z, double radius) {
         return set(new Target(x, y, z, radius));
     }
 
-    public static Target set(Target next) {
+    /** Sets the destination, keeping any waypoints. */
+    public static synchronized Target set(Target next) {
         if (next == null) throw new IllegalArgumentException("target is required");
-        target = next;
+        route = route.withDestination(next);
         return next;
     }
 
-    public static void clear() {
-        target = null;
+    /** Removes the destination, keeping any waypoints. */
+    public static synchronized void clearDestination() {
+        route = route.withDestination(null);
+    }
+
+    /**
+     * Inserts a waypoint so it becomes waypoint {@code index} (0-based); an index
+     * equal to the waypoint count appends it.
+     *
+     * @throws IllegalArgumentException if the index is out of range or the route is full
+     */
+    public static synchronized AimRoute insertWaypoint(int index, Target waypoint) {
+        route = route.withWaypoint(index, waypoint);
+        return route;
+    }
+
+    public static synchronized AimRoute addWaypoint(Target waypoint) {
+        return insertWaypoint(route.waypoints().size(), waypoint);
+    }
+
+    /** @throws IllegalArgumentException if there is no such waypoint */
+    public static synchronized AimRoute removeWaypoint(int index) {
+        route = route.withoutWaypoint(index);
+        return route;
+    }
+
+    public static synchronized void clearWaypoints() {
+        route = route.withoutWaypoints();
+    }
+
+    /** Removes the destination and every waypoint. */
+    public static synchronized void clear() {
+        route = AimRoute.EMPTY;
     }
 
     public static double clampRadius(double radius) {

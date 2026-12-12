@@ -33,7 +33,16 @@ Looking at an adult Sulfur Cube shows where a hit will send it. To aim for a spo
 - `/sulfurtarget set <x> <y> <z> [radius]` sets a destination point (radius defaults to 1.5)
 - `/sulfurtarget area <x1> <y1> <z1> <x2> <y2> <z2>` sets a destination area, inclusive like `/fill`
 - `/sulfurtarget here [radius]` uses where you are standing
-- `/sulfurtarget clear` removes the destination
+- `/sulfurtarget clear [all|destination|waypoints]` removes the destination and waypoints (default `all`)
+
+You can also add waypoints, which are spots the cube has to touch, in order, on its way to the destination. Waypoints are numbered in the world and turn green when the current preview path passes through them. With waypoints but no destination, the cube can stop anywhere after the last one. If no spot on the cube works, the action bar says which waypoint (or the destination) the best spot misses, and by how far.
+
+- `/sulfurtarget via add <x> <y> <z> [radius]` adds a waypoint at a point
+- `/sulfurtarget via add area <x1> <y1> <z1> <x2> <y2> <z2>` adds a waypoint area
+- `/sulfurtarget via add here [radius]` adds a waypoint where you are standing
+- `/sulfurtarget via insert <n> ...` same as `add`, but inserts it as waypoint `n`
+- `/sulfurtarget via remove <n>` and `/sulfurtarget via clear`
+- `/sulfurtarget` lists the current route
 
 ### License
 

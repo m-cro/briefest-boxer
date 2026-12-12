@@ -3,6 +3,7 @@ package dev.briefestboxer.mc262;
 import net.minecraft.client.Minecraft;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.GizmoStyle;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.SulfurCubeArchetype;
@@ -17,6 +18,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import dev.briefestboxer.core.AimDestination;
+import dev.briefestboxer.core.AimRoute;
 import dev.briefestboxer.core.BriefestBoxerConfig;
 import dev.briefestboxer.core.EntityHighlightSelector;
 import dev.briefestboxer.core.EntityTargetGrace;
@@ -40,6 +42,12 @@ public final class ClientOverlay {
     private static final SulfurAimSolver aimSolver = new SulfurAimSolver();
     private static final long TRAJECTORY_MISS_GRACE_NANOS = 100_000_000L;
     private static final EntityTargetGrace<SulfurCube> trajectoryTargetGrace = new EntityTargetGrace<>();
+    /** How far this frame's preview path gets along the route; null without a targeted cube. */
+    private static AimRoute.Progress previewProgress;
+    private static Trajectory previewPath;
+    private static AimRoute previewRoute;
+    private static AimRoute.Progress cachedPreviewProgress;
+    private static int reportedSolves;
 
     private ClientOverlay() {}
 
@@ -77,6 +85,10 @@ public final class ClientOverlay {
         predictionCache.clear();
         clearAlternates();
         aimSolver.clear();
+        previewProgress = null;
+        previewPath = null;
+        previewRoute = null;
+        cachedPreviewProgress = null;
     }
 
     /** Queues this frame's overlay. Call once per frame, before gizmos are finalised. */
@@ -90,9 +102,10 @@ public final class ClientOverlay {
         // to tick/extraction work, so commands queued there can miss this frame.
         try (Gizmos.TemporaryCollection ignored = client.levelRenderer.collectPerFrameRenderThreadGizmos()) {
             renderEntityHighlights(client);
+            previewProgress = null;
             renderSulfurPrediction(client);
-            AimDestination.Target destination = AimDestination.current();
-            if (destination != null) SulfurAimSolver.renderDestination(destination);
+            AimRoute route = AimDestination.route();
+            if (!route.isEmpty()) SulfurAimSolver.renderRoute(route, previewProgress);
         }
     }
 
@@ -312,15 +325,24 @@ public final class ClientOverlay {
         Gizmos.cuboid(predictedBounds, GizmoStyle.strokeAndFill(pathColor, 2.0F, translucent))
                 .setAlwaysOnTop();
         Gizmos.point(end, pathColor, 12.0F).setAlwaysOnTop();
-        // With a destination set, mark the spots on the cube that land it there.
-        AimDestination.Target destination = AimDestination.current();
-        if (destination == null) {
+        // With a route set, mark the spots on the cube that send it along it.
+        AimRoute route = AimDestination.route();
+        if (route.isEmpty()) {
             aimSolver.clear();
         } else {
-            aimSolver.update(client, cube, bodyItem, weapon, charge, start, destination,
+            // The cached path is reused across frames; so is its route check.
+            if (path != previewPath || !route.equals(previewRoute)) {
+                previewPath = path;
+                previewRoute = route;
+                cachedPreviewProgress = route.evaluate(path.getPositions(),
+                        cube.getBbWidth() * 0.5, cube.getBbHeight() * 0.5);
+            }
+            previewProgress = cachedPreviewProgress;
+            aimSolver.update(client, cube, bodyItem, weapon, charge, start, route,
                     aimSolver.frameBudgetNanos());
             AABB physicsAim = SulfurAimSolver.aimBounds(cube);
             aimSolver.render(physicsAim.move(renderBounds.getCenter().subtract(cube.getBoundingBox().getCenter())));
+            reportFailedSolve(client, route);
         }
         // When the click could land on the neighbouring server tick too, show
         // that outcome faintly so the real path is always on screen.
@@ -340,6 +362,28 @@ public final class ClientOverlay {
             Gizmos.point(new Vec3(otherEnd.x, otherEnd.y, otherEnd.z), (0x60 << 24) | BriefestBoxerConfig.trajectoryColor(), 8.0F)
                     .setAlwaysOnTop();
         }
+    }
+
+    /**
+     * Once per finished search that found no spot, says why in the action bar:
+     * which stage the best spot misses and by how much.
+     */
+    private static void reportFailedSolve(Minecraft client, AimRoute route) {
+        if (!aimSolver.complete() || aimSolver.completedSolves() == reportedSolves) return;
+        reportedSolves = aimSolver.completedSolves();
+        if (aimSolver.landingCells() > 0) return;
+        SulfurAimSolver.Cell best = aimSolver.best();
+        String message;
+        if (best == null) {
+            message = "No spot on this Sulfur Cube is in reach and in view.";
+        } else {
+            int stage = Math.min(best.progress.reached, route.stages() - 1);
+            String goal = route.isDestinationStage(stage) ? "lands it in the destination"
+                    : "sends it through waypoint " + (stage + 1);
+            message = String.format(java.util.Locale.ROOT,
+                    "No spot on this Sulfur Cube %s (closest miss: %.1f blocks).", goal, best.progress.miss);
+        }
+        client.player.sendOverlayMessage(Component.literal(message));
     }
 
     static boolean isAdultSulfurCube(SulfurCube cube) {
