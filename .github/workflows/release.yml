@@ -56,6 +56,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Curated notes for this release, if written; otherwise GitHub generates them.
+          notes="docs/changelog/$version.md"
+          if [[ -s "$notes" ]]; then
+            echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Run shared geometry and configuration tests
         run: ./gradlew --no-daemon test --console=plain
@@ -83,7 +88,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: Briefest Boxer ${{ steps.release.outputs.version }}
-          generate_release_notes: true
+          body_path: ${{ steps.release.outputs.notes }}
+          generate_release_notes: ${{ steps.release.outputs.notes == '' }}
           fail_on_unmatched_files: true
           files: releases/${{ steps.release.outputs.version }}/*
 
@@ -93,6 +99,7 @@ jobs:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
           BRIEFEST_BOXER_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_NOTES: ${{ steps.release.outputs.notes }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -101,7 +108,9 @@ jobs:
             exit 0
           fi
           changelog="$RUNNER_TEMP/modrinth-changelog.md"
-          if ! gh release view "$GITHUB_REF_NAME" --json body -q .body > "$changelog" || [[ ! -s "$changelog" ]]; then
+          if [[ -n "$RELEASE_NOTES" ]]; then
+            cp "$RELEASE_NOTES" "$changelog"
+          elif ! gh release view "$GITHUB_REF_NAME" --json body -q .body > "$changelog" || [[ ! -s "$changelog" ]]; then
             echo "See https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" > "$changelog"
           fi
           MODRINTH_CHANGELOG_FILE="$changelog" ./scripts/publish-modrinth.sh
