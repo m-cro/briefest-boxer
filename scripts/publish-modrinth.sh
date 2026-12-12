@@ -69,7 +69,9 @@ for jar in "${all_jars[@]}"; do
 done
 
 # Prints "<minecraft> <loader tag>" for a jar, where the loader tag is what
-# Modrinth accepts for that jar on its own.
+# Modrinth accepts for that jar on its own. Call it as tags="$(jar_tags ...)"
+# so set -e stops the script on an unrecognised file; `read < <(...)` would
+# silently continue with empty tags.
 jar_tags() {
     local file rest minecraft loader
     file="$(basename "$1")"
@@ -94,14 +96,16 @@ jar_tags() {
 
 game_versions=()
 for jar in "${jars[@]}"; do
-    read -r minecraft _ < <(jar_tags "$jar")
+    tags="$(jar_tags "$jar")"
+    read -r minecraft _ <<<"$tags"
     game_versions+=("$minecraft")
 done
 all_game_versions="$(printf '%s\n' "${game_versions[@]}" | jq -Rsc 'split("\n")[:-1] | unique')"
 
 if [[ "$dry_run" == 1 ]]; then
     for jar in "${jars[@]}"; do
-        read -r minecraft loader < <(jar_tags "$jar")
+        tags="$(jar_tags "$jar")"
+        read -r minecraft loader <<<"$tags"
         printf '%-42s tagged %s / %s while uploading\n' "$(basename "$jar")" "$minecraft" "$loader"
     done
     printf 'Final tags: game versions %s, loaders %s\n' "$all_game_versions" "$final_loaders"
@@ -132,7 +136,8 @@ versions="$(modrinth "the version list" "$api/project/$project/version")"
 version_id="$(jq -r --arg v "$release_version" 'first(.[] | select(.version_number == $v) | .id) // empty' <<<"$versions")"
 
 if [[ -z "$version_id" ]]; then
-    read -r minecraft loader < <(jar_tags "${jars[0]}")
+    tags="$(jar_tags "${jars[0]}")"
+    read -r minecraft loader <<<"$tags"
     printf 'Creating Modrinth version %s with %s\n' "$release_version" "$(basename "${jars[0]}")"
     data="$(jq -nc \
         --arg project "$project" --arg number "$release_version" --arg changelog "$changelog" \
@@ -158,7 +163,8 @@ for jar in "${jars[@]}"; do
     if jq -e --arg f "$file" 'index($f) != null' <<<"$present" >/dev/null; then
         continue
     fi
-    read -r minecraft loader < <(jar_tags "$jar")
+    tags="$(jar_tags "$jar")"
+    read -r minecraft loader <<<"$tags"
     printf 'Adding %s (as %s / %s)\n' "$file" "$minecraft" "$loader"
     retag "$(jq -nc --arg m "$minecraft" '[$m]')" "$(jq -nc --arg l "$loader" '[$l]')"
     modrinth "adding $file" -X POST --form-string 'data={}' \
