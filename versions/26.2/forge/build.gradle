@@ -25,7 +25,10 @@ minecraft {
         configureEach { workingDir = project.file('run') }
         client {
             // LWJGL's macOS Cocoa window must be initialized on the JVM's first thread.
-            jvmArgs '-XstartOnFirstThread'
+            // macOS only: other JVMs reject this option and the dev client won't start.
+            if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
+                jvmArgs '-XstartOnFirstThread'
+            }
         }
     }
 }
