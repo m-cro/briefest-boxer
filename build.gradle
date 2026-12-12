@@ -3,7 +3,8 @@ plugins {
 }
 
 group = 'dev.briefestboxer'
-version = '0.1.0'
+// Single source of truth for the release version; CI and scripts/build-releases.sh read it too.
+version = file('VERSION').text.trim()
 
 java {
     sourceCompatibility = JavaVersion.VERSION_1_8

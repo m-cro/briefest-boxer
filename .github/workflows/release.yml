@@ -44,8 +44,11 @@ jobs:
         id: release
         shell: bash
         run: |
-          version=0.2.0
+          version="$(tr -d '[:space:]' < VERSION)"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+              echo "::warning::Tag $GITHUB_REF_NAME does not match VERSION ($version); building ${GITHUB_REF_NAME#v}."
+            fi
             version="${GITHUB_REF_NAME#v}"
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
