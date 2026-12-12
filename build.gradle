@@ -20,6 +20,13 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// common/ ships inside the Java 8 jars (1.7.10-1.9.4 Forge). sourceCompatibility
+// alone still lets newer JDK APIs compile; --release 8 rejects them.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.compilerArgs << "-Xlint:-options"
+}
+
 tasks.named('test') {
     useJUnitPlatform()
 }
