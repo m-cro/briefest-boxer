@@ -14,3 +14,6 @@ build/
 
 # NeoForge builds are intentionally outside the supported loader matrix
 versions/*/neoforge/
+
+# Release jars are build output; they are attached to GitHub releases and Modrinth instead
+releases/

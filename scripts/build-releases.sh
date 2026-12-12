@@ -71,6 +71,8 @@ gradle_args=(--no-daemon)
 if [[ -n "$gradle_user_home_path" ]]; then
     gradle_args+=(--gradle-user-home "$gradle_user_home_path")
 fi
+# releases/ is build output and not tracked, so a fresh checkout has no such folder.
+mkdir -p "$root_dir/releases"
 stage_dir="$(mktemp -d "$root_dir/releases/.${release_version}.XXXXXX")"
 trap 'rm -rf "$stage_dir"' EXIT HUP INT TERM
 
