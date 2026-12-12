@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.AimDestination;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -57,7 +57,7 @@ final class SulfurAimSolverClientChecks {
             ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
             ItemStack weapon = client.player.getWeaponItem();
             float charge = client.player.getAttackStrengthScale(0.5F);
-            var start = BriefestBoxerClient.syncedStart(cube);
+            var start = ClientOverlay.syncedStart(cube);
             Vec3 faceCenter = SulfurAimSolver.facePoint(SulfurAimSolver.aimBounds(cube), Direction.NORTH, 0.5, 0.5);
             var reference = SulfurAimSolver.forecastAimingAt(client, cube, body, weapon, charge, start,
                     faceCenter, SulfurAimSolver.SOLVE_STEPS).getPositions().getLast();
@@ -141,7 +141,7 @@ final class SulfurAimSolverClientChecks {
                 boolean done = context.computeOnClient(client -> {
                     SulfurCube cube = (SulfurCube) client.level.getEntity(cubeId);
                     live.update(client, cube, cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
-                            client.player.getAttackStrengthScale(0.5F), BriefestBoxerClient.syncedStart(cube),
+                            client.player.getAttackStrengthScale(0.5F), ClientOverlay.syncedStart(cube),
                             typed[0], 20_000_000L);
                     return live.complete();
                 });
@@ -163,7 +163,7 @@ final class SulfurAimSolverClientChecks {
         String movement = context.computeOnClient(client -> {
             SulfurCube cube = (SulfurCube) client.level.getEntity(cubeId);
             ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
-            var start = BriefestBoxerClient.syncedStart(cube);
+            var start = ClientOverlay.syncedStart(cube);
             client.player.setPos(X + 1.0, -58.0, 0.5);
             int before = live.evaluated();
             live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
@@ -182,7 +182,7 @@ final class SulfurAimSolverClientChecks {
         context.computeOnClient(client -> {
             SulfurCube cube = (SulfurCube) client.level.getEntity(cubeId);
             ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
-            var start = BriefestBoxerClient.syncedStart(cube);
+            var start = ClientOverlay.syncedStart(cube);
             live.update(client, cube, body, client.player.getWeaponItem(), client.player.getAttackStrengthScale(0.5F),
                     start, typed[0], 1L);
             if (live.waitingForPlayerToSettle() || live.complete()) {

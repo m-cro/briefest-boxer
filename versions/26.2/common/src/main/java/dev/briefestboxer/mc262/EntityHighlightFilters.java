@@ -1,4 +1,4 @@
-package dev.briefestboxer.forge;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.BriefestBoxerConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -9,17 +9,18 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Registry-based filtering; no entity creation or per-frame registry scans. */
-final class EntityHighlightFilters {
+/** Entity highlight filters by type and by player/friendly/hostile group. */
+public final class EntityHighlightFilters {
     private EntityHighlightFilters() {}
-    static String id(EntityType<?> type) { return BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(); }
-    static int group(EntityType<?> type) {
+    public static String id(EntityType<?> type) { return BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(); }
+    public static int group(EntityType<?> type) {
         return id(type).equals("minecraft:player") ? 0 : type.getCategory() == MobCategory.MONSTER ? 2 : 1;
     }
-    static boolean enabled(EntityType<?> type) {
+    public static boolean enabled(EntityType<?> type) {
         int group = group(type);
         return BriefestBoxerConfig.entityTypeEnabled(id(type), group == 0, group == 2);
     }
-    static List<EntityType<?>> livingTypes() {
+    public static List<EntityType<?>> livingTypes() {
         List<EntityType<?>> types = new ArrayList<>();
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
             if (DefaultAttributes.hasSupplier(type) || id(type).equals("minecraft:player")) types.add(type);
@@ -43,7 +44,7 @@ final class EntityHighlightFilters {
         else BriefestBoxerConfig.showHostileMobs = true;
     }
 
-    static void setGroup(int group, boolean enabled, List<EntityType<?>> types) {
+    public static void setGroup(int group, boolean enabled, List<EntityType<?>> types) {
         if (enabled) openGroup(group);
         else if (group == 0) BriefestBoxerConfig.showAimPoints = false;
         else if (group == 1) BriefestBoxerConfig.showFriendlyMobs = false;
@@ -53,7 +54,7 @@ final class EntityHighlightFilters {
         }
     }
 
-    static void setType(EntityType<?> type, boolean enabled) {
+    public static void setType(EntityType<?> type, boolean enabled) {
         if (enabled) {
             int group = group(type);
             // Materialize the disabled group's previous choices before opening

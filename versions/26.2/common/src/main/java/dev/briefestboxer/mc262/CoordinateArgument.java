@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;

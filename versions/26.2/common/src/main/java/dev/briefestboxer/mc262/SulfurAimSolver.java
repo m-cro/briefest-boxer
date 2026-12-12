@@ -1,4 +1,4 @@
-package dev.briefestboxer.forge;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.AimDestination;
 import dev.briefestboxer.core.Trajectory;
@@ -270,7 +270,7 @@ final class SulfurAimSolver {
             float charge, SulfurSyncedState.Start start, AimDestination.Target target, Vec3 eye,
             double reach, Cell cell) {
         if (eye.distanceTo(cell.aimPoint) > reach
-                || !ForgeClientAimGuide.isPointVisible(client, client.player, eye, cell.aimPoint)) {
+                || !ClientOverlay.isPointVisible(client, client.player, eye, cell.aimPoint)) {
             cell.result = Result.OUT_OF_REACH;
             return;
         }
@@ -301,7 +301,7 @@ final class SulfurAimSolver {
             float[] rotation = rotationTowards(player.getEyePosition(), aimPoint);
             player.setYRot(rotation[0]);
             player.setXRot(rotation[1]);
-            return ForgeClientAimGuide.calculateSulfurTrajectory(client, cube, body, weapon, charge, start, steps,
+            return ClientOverlay.calculateSulfurTrajectory(client, cube, body, weapon, charge, start, steps,
                     stopWhenSettled);
         } finally {
             player.setYRot(yRot);

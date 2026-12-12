@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import com.google.gson.JsonElement;
 import com.mojang.serialization.JsonOps;

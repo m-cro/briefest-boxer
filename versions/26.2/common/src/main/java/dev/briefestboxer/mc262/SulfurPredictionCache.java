@@ -1,4 +1,4 @@
-package dev.briefestboxer.forge;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.BriefestBoxerConfig;
 import dev.briefestboxer.core.Trajectory;

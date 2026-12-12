@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.Trajectory;
 import dev.briefestboxer.core.BriefestBoxerConfig;
@@ -45,7 +45,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
             context.waitTicks(1);
             connection.waitForClientboundPackets();
             boolean visibleThroughLeaves = context.computeOnClient(client ->
-                    BriefestBoxerClient.isPointVisible(client, client.player,
+                    ClientOverlay.isPointVisible(client, client.player,
                             new Vec3(2.5, -55.5, 0.5), new Vec3(2.5, -55.5, 3.5)));
             if (!visibleThroughLeaves) throw new AssertionError("Tree leaves should not cull the target highlight");
             singleplayer.getServer().computeOnServer(server -> {
@@ -56,7 +56,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
             context.waitTicks(1);
             connection.waitForClientboundPackets();
             boolean visibleThroughWall = context.computeOnClient(client ->
-                    BriefestBoxerClient.isPointVisible(client, client.player,
+                    ClientOverlay.isPointVisible(client, client.player,
                             new Vec3(2.5, -55.5, 0.5), new Vec3(2.5, -55.5, 3.5)));
             if (visibleThroughWall) throw new AssertionError("Opaque blocks must continue to cull target highlights");
             singleplayer.getServer().computeOnServer(server -> {
@@ -74,11 +74,11 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 // explicitly construct the child state before testing the filter.
                 cube.setBaby(true);
                 cube.setSize(1, true);
-                if (BriefestBoxerClient.isAdultSulfurCube(cube)) {
+                if (ClientOverlay.isAdultSulfurCube(cube)) {
                     throw new AssertionError("A baby Sulfur Cube must not get the adult trajectory preview");
                 }
                 makeAdult(cube);
-                if (!BriefestBoxerClient.isAdultSulfurCube(cube)) {
+                if (!ClientOverlay.isAdultSulfurCube(cube)) {
                     throw new AssertionError("The size-2 adult Sulfur Cube must get the adult trajectory preview");
                 }
                 OverlayRenderClientChecks.run(client, cube);
@@ -170,12 +170,12 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                     look[0] = client.player.getYRot();
                     look[1] = client.player.getXRot();
                     // What a forecast from the live client copy would show, for the log.
-                    liveCopyPrediction[0] = BriefestBoxerClient.calculateSulfurTrajectory(client, cube,
+                    liveCopyPrediction[0] = ClientOverlay.calculateSulfurTrajectory(client, cube,
                             cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
                             client.player.getAttackStrengthScale(0.5F), cube.getBoundingBox());
-                    return BriefestBoxerClient.calculateSulfurTrajectory(client, cube,
+                    return ClientOverlay.calculateSulfurTrajectory(client, cube,
                             cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
-                            client.player.getAttackStrengthScale(0.5F), BriefestBoxerClient.syncedStart(cube));
+                            client.player.getAttackStrengthScale(0.5F), ClientOverlay.syncedStart(cube));
                 });
                 AttackResult movingAttack = singleplayer.getServer().computeOnServer(server -> {
                     var cube = (SulfurCube) singleplayer.getConnection().getServerLevel().getEntity(cubeId);
@@ -258,7 +258,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 ItemStack bodyItem = cube.getItemBySlot(EquipmentSlot.BODY);
                 ItemStack weapon = client.player.getWeaponItem();
                 float charge = client.player.getAttackStrengthScale(0.5F);
-                Trajectory path = BriefestBoxerClient.calculateSulfurTrajectory(
+                Trajectory path = ClientOverlay.calculateSulfurTrajectory(
                         client, cube, bodyItem, weapon, charge, cube.getBoundingBox());
                 return path;
             });
@@ -500,7 +500,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 SulfurCube cube = findCube(client, waterCubeId);
                 // Buoyant cubes bob with sin(tickCount), which the server never
                 // syncs. The overlay's singleplayer estimate must match the server.
-                int estimatedTickCount = BriefestBoxerClient.syncedStart(cube).tickCount();
+                int estimatedTickCount = ClientOverlay.syncedStart(cube).tickCount();
                 if (estimatedTickCount != waterServerTickCount[0]) {
                     throw new AssertionError("Singleplayer tickCount estimate " + estimatedTickCount
                             + " != server " + waterServerTickCount[0] + " (client " + cube.tickCount + ")");
@@ -515,7 +515,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 client.player.resetAttackStrengthTicker();
                 aimAt(client.player, cube);
                 client.hitResult = new EntityHitResult(cube, cube.getBoundingBox().getCenter());
-                return BriefestBoxerClient.calculateSulfurTrajectory(client, cube,
+                return ClientOverlay.calculateSulfurTrajectory(client, cube,
                         cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
                         client.player.getAttackStrengthScale(0.5F), new SulfurSyncedState.Start(cube.getBoundingBox(),
                                 cube.getDeltaMovement(), cube.onGround(), 0, estimatedTickCount));
@@ -611,7 +611,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 client.player.resetAttackStrengthTicker();
                 aimAt(client.player, cube);
                 client.hitResult = new EntityHitResult(cube, cube.getBoundingBox().getCenter());
-                return BriefestBoxerClient.calculateSulfurTrajectory(client, cube,
+                return ClientOverlay.calculateSulfurTrajectory(client, cube,
                         cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
                         client.player.getAttackStrengthScale(0.5F), cube.getBoundingBox());
             });
@@ -699,7 +699,7 @@ public final class SulfurTrajectoryClientGameTest implements FabricClientGameTes
                 cube.setDeltaMovement(Vec3.ZERO);
                 aimAt(client.player, cube, launchCase.aimOffset());
                     client.hitResult = new EntityHitResult(cube, cube.getBoundingBox().getCenter());
-                    return BriefestBoxerClient.calculateSulfurTrajectory(client, cube,
+                    return ClientOverlay.calculateSulfurTrajectory(client, cube,
                             cube.getItemBySlot(EquipmentSlot.BODY), client.player.getWeaponItem(),
                             client.player.getAttackStrengthScale(0.5F), cube.getBoundingBox());
                 });

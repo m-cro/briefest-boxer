@@ -45,6 +45,8 @@ dependencies {
 }
 
 sourceSets.main.java.srcDir('../../../common/src/main/java')
+// 26.2 client code shared with the Fabric build.
+sourceSets.main.java.srcDir('../common/src/main/java')
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'

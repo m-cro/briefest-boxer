@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.Trajectory;
 import net.minecraft.client.Minecraft;
@@ -24,7 +24,7 @@ final class OverlayRenderClientChecks {
         var renderer = client.getEntityRenderDispatcher().getRenderer(cube);
         for (float fraction : new float[]{0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
             var state = renderer.createRenderState(cube, fraction);
-            var box = BriefestBoxerClient.interpolatedBounds(cube, fraction);
+            var box = ClientOverlay.interpolatedBounds(cube, fraction);
             Vec3 offset = box.getCenter().subtract(cube.getBoundingBox().getCenter());
             Vec3 position = cube.position().add(offset);
             if (position.distanceTo(new Vec3(state.x, state.y, state.z)) > 1.0E-9) {

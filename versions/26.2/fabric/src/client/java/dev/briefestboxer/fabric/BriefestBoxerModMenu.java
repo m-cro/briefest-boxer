@@ -3,6 +3,7 @@ package dev.briefestboxer.fabric;
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
 import dev.briefestboxer.core.BriefestBoxerConfig;
+import dev.briefestboxer.mc262.EntityHighlightFilters;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.AbstractSliderButton;

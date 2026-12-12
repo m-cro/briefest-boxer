@@ -6,8 +6,8 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
-      "dev.briefestboxer.fabric.SulfurTrajectoryClientGameTest",
-      "dev.briefestboxer.fabric.SulfurMultiplayerClientGameTest"
+      "dev.briefestboxer.mc262.SulfurTrajectoryClientGameTest",
+      "dev.briefestboxer.mc262.SulfurMultiplayerClientGameTest"
     ]
   },
   "depends": {

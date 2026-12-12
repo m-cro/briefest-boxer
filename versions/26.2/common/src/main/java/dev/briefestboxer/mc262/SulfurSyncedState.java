@@ -1,4 +1,4 @@
-package dev.briefestboxer.forge;
+package dev.briefestboxer.mc262;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;

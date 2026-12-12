@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.Trajectory;
 import net.minecraft.core.BlockPos;

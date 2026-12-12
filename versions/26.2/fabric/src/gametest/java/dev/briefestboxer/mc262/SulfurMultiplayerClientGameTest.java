@@ -1,4 +1,4 @@
-package dev.briefestboxer.fabric;
+package dev.briefestboxer.mc262;
 
 import dev.briefestboxer.core.Trajectory;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -93,11 +93,11 @@ public final class SulfurMultiplayerClientGameTest implements FabricClientGameTe
                 float charge = client.player.getAttackStrengthScale(0.5F);
                 try {
                     SulfurSyncedState.latencyOverrideMs = 0;
-                    uncompensated[0] = BriefestBoxerClient.calculateSulfurTrajectory(client, cube, body,
-                            client.player.getWeaponItem(), charge, BriefestBoxerClient.syncedStart(cube));
+                    uncompensated[0] = ClientOverlay.calculateSulfurTrajectory(client, cube, body,
+                            client.player.getWeaponItem(), charge, ClientOverlay.syncedStart(cube));
                     SulfurSyncedState.latencyOverrideMs = 2 * delay * 50;
-                    return BriefestBoxerClient.calculateSulfurTrajectory(client, cube, body,
-                            client.player.getWeaponItem(), charge, BriefestBoxerClient.syncedStart(cube));
+                    return ClientOverlay.calculateSulfurTrajectory(client, cube, body,
+                            client.player.getWeaponItem(), charge, ClientOverlay.syncedStart(cube));
                 } finally {
                     SulfurSyncedState.latencyOverrideMs = null;
                 }
@@ -240,15 +240,15 @@ public final class SulfurMultiplayerClientGameTest implements FabricClientGameTe
                         cube.getBoundingBox().getCenter());
                 look[0] = client.player.getYRot();
                 look[1] = client.player.getXRot();
-                var start = BriefestBoxerClient.syncedStart(cube);
+                var start = ClientOverlay.syncedStart(cube);
                 estimate[0] = start.tickCount();
                 ItemStack body = cube.getItemBySlot(EquipmentSlot.BODY);
                 float charge = client.player.getAttackStrengthScale(0.5F);
                 // For the log: the same forecast without the fitted bobbing phase.
-                unfitted[0] = BriefestBoxerClient.calculateSulfurTrajectory(client, cube, body,
+                unfitted[0] = ClientOverlay.calculateSulfurTrajectory(client, cube, body,
                         client.player.getWeaponItem(), charge, new SulfurSyncedState.Start(start.bounds(),
                                 start.velocity(), start.onGround(), start.catchUpTicks(), cube.tickCount));
-                return BriefestBoxerClient.calculateSulfurTrajectory(client, cube, body,
+                return ClientOverlay.calculateSulfurTrajectory(client, cube, body,
                         client.player.getWeaponItem(), charge, start);
             });
             Hit hit = server.computeOnServer(minecraftServer -> {

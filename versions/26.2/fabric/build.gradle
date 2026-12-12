@@ -19,6 +19,8 @@ loom {
 }
 
 sourceSets.main.java.srcDir('../../../common/src/main/java')
+// 26.2 client code shared with the Forge build; it uses client classes, so it joins the client source set.
+sourceSets.client.java.srcDir('../common/src/main/java')
 
 repositories {
     maven { url = 'https://maven.terraformersmc.com/' }
