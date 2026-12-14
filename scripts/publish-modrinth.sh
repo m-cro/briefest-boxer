@@ -11,7 +11,7 @@
 #   MODRINTH_TOKEN        personal access token with the "Create versions",
 #                         "Read versions" and "Write versions" scopes
 #   MODRINTH_PROJECT_ID   project ID or slug
-#   BRIEFEST_BOXER_VERSION  release version, e.g. 0.2.0
+#   BRIEFEST_BOXER_VERSION  release version, e.g. 0.3.0
 # Optional:
 #   MODRINTH_CHANGELOG_FILE  markdown changelog for the version
 #   MODRINTH_DRY_RUN=1       print the plan without calling the API
